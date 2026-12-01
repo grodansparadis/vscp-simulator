@@ -24,11 +24,11 @@
 #define VSCPSIM_VERSION_H
 
 #define VSCPSIM_VERSION_YEAR  26
-#define VSCPSIM_VERSION_MONTH 11
-#define VSCPSIM_VERSION_PATCH 13
+#define VSCPSIM_VERSION_MONTH 12
+#define VSCPSIM_VERSION_PATCH 0
 
-#define VSCPSIM_VERSION_STR   "26.11.13"
-#define VSCPSIM_VERSION       0x1A0B000DUL
+#define VSCPSIM_VERSION_STR   "26.12.0"
+#define VSCPSIM_VERSION       0x1A0C0000UL
 
 #define VSCPSIM_VERSION_CODE(year, month, patch) (((unsigned long) (year) << 24) | ((unsigned long) (month) << 16) | (patch))
 
