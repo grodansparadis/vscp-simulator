@@ -10,7 +10,7 @@
 [![Documentation](https://github.com/grodansparadis/vscp-simulator/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/grodansparadis/vscp-simulator/actions/workflows/pages.yml)
 [![Project Status: Active – The project has reached a stable, usable state and is being actively developed.](https://www.repostatus.org/badges/latest/active.svg)](https://www.repostatus.org/#active)
 
-<img src="https://vscp.org/images/logo.png" width="100">
+<img src="./logo.png" width="100">
 
 This is a simple test software thats simulates all functionality of a VSCP level I or a Level I node. It can be used for testing of the [VSCP bootloader](https://grodansparadis.github.io/vscp-doc-spec/#/./vscp_boot_loader_algorithm) or VSCP node functionality.
 
