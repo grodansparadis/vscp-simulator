@@ -83,3 +83,10 @@ cmake --build build --parallel
 The `CMAKE_PREFIX_PATH` example uses a Linux Qt kit under `~/Qt`; change the version and kit directory to match your installation. Use the kit prefix (the directory containing `lib/cmake/Qt6/Qt6Config.cmake`), not the `~/Qt` parent directory. If using system Qt, install the Qt 6 development packages listed above and omit `CMAKE_PREFIX_PATH`. In Visual Studio Code, set this as **cmake: configure environment**. `cmake --install build --prefix <folder>` installs the program; on Windows and macOS the Qt runtime is installed with it.
 
 The executable is named **vscpsim** (`vscpsim.app` on macOS). The `socketcan` interface only exists on Linux; all other interfaces work on every platform.
+
+## Manual as PDF
+
+The whole manual is available as a PDF:
+[vscp-simulator.pdf](https://github.com/grodansparadis/vscp-simulator/releases/download/docs-latest/vscp-simulator.pdf) (latest, made from the docs on main).
+Every release includes the PDF manual of its own version, made by the
+**PDF manual** workflow; see [docs/tools/README.md](docs/tools/README.md).

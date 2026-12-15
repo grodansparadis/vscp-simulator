@@ -37,3 +37,5 @@
 
 * Other documentation
   * [Documentation Site](https://docs.vscp.org)
+* [Whole manual (print)](print.md)
+* [Manual as PDF](https://github.com/grodansparadis/vscp-simulator/releases/download/docs-latest/vscp-simulator.pdf)
