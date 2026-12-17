@@ -67,6 +67,7 @@
 #include "spdlog/spdlog.h"
 
 #include "simulation1.h"
+#include "simulation_blinky.h"
 
 // https://github.com/nlohmann/json
 using json = nlohmann::json;
@@ -126,6 +127,22 @@ public:
   /*!
     Codes for mode we are in
   */
+  /*!
+    Simulations ("simulation" in the device section of the configuration
+    file, or --simulation on the command line)
+  */
+  enum simulation {
+    SIM_SIM1   = 1, // Buttons, checkboxes, radio buttons and sliders
+    SIM_BLINKY = 2, // The VSCP blinky node
+  };
+
+  /*!
+    Simulation code from a name ("sim1", "blinky") or a number
+    @param str Name or number
+    @return Simulation code, or zero if unknown
+  */
+  static uint8_t simulationFromString(const std::string& str);
+
   enum mode {
     FIRMWARE   = 0,
     BOOTLOADER = 0xff,
@@ -301,6 +318,85 @@ public:
   */
   int radioClick_sim1(int idx, bool checked);
 
+  // ------------------------------------------------------------------------
+  //                        Blinky simulation
+  // ------------------------------------------------------------------------
+
+  /*!
+    Snapshot of the blinky state for the user interface
+  */
+  struct BlinkyState {
+    bool led;
+    bool button;
+    uint8_t control;
+    uint16_t interval;
+    uint32_t counter;
+    uint8_t zone;
+    uint8_t subzone;
+    uint8_t button_zone;
+    uint8_t button_subzone;
+  };
+
+  /// Set up the blinky storage, defaults and stored registers
+  void initBlinky(void);
+
+  /// Blinky register defaults (the nickname is kept). DM cleared.
+  void setBlinkyDefaults(simulation_blinky_t* pblinky);
+
+  int readRegister_blinky(uint16_t page, uint32_t reg, uint8_t* pval);
+  int writeRegister_blinky(uint16_t page, uint32_t reg, uint8_t val);
+
+  /*!
+    Called about every 10 ms from the worker thread: blinks the LED, runs
+    the millisecond counter and saves changed stored registers.
+  */
+  void tickBlinky(void);
+
+  /*!
+    The blinky button was pressed or released in the user interface
+    @param bPressed True when pressed, false when released
+  */
+  void blinkyButton(bool bPressed);
+
+  /*!
+    Turn the LED on or off
+    @param bOn New state
+    @param bSendEvent Send ON/OFF (register write and DM action do, the
+                      blinking does not)
+  */
+  void setBlinkyLed(bool bOn, bool bSendEvent);
+
+  /// Decision matrix action for blinky
+  int dmAction_blinky(uint8_t action, uint8_t param);
+
+  /// Get a snapshot of the blinky state (thread safe)
+  BlinkyState getBlinkyState(void);
+
+  /// Send a Level I style event with three data bytes from the node
+  int sendNodeEvent(uint16_t vscp_class, uint16_t vscp_type, uint8_t d0, uint8_t d1, uint8_t d2);
+
+  /// File the blinky stored registers are kept in
+  QString blinkyStoreFile(void);
+  void loadBlinkyStore(simulation_blinky_t* pblinky);
+  void saveBlinkyStore(simulation_blinky_t* pblinky);
+
+  // ------------------------------------------------------------------------
+
+  /*!
+    Decision matrix action from the firmware, handed to the active simulation
+  */
+  int dmAction(uint8_t action, const uint8_t* pparam);
+
+  /*!
+    Restore defaults (0x55/0xAA to standard register 0xA2)
+  */
+  int restoreDefaults(void);
+
+  /*!
+    Periodic work for the active simulation, called from the worker thread
+  */
+  void simulationTick(void);
+
   // ========================================================================
   //                         Firmware callbacks
   // ========================================================================
@@ -460,6 +556,9 @@ public:
 
   /// Pointer to active simulation structure
   void* m_pSim;
+
+  /// Protects the simulation data (worker thread and user interface)
+  std::recursive_mutex m_mutexSim;
 
   /*!
     The communication interface

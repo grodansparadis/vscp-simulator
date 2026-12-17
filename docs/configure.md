@@ -13,6 +13,7 @@ The executable is named **vscpsim** (`vscpsim.app` on macOS). For downloads and 
 | -g | --guid | GUID for simulated device. |
 | -i | --interface | Interface to use: `canal`, `level2`, `socketcan` (Linux), `tcpip`, `udp`, `multicast`, `ws1`, `ws2` or `mqtt`. |
 | -l | --vscplevel | 0/1 VSCP level. (0=Level I / 1=Level II) |
+| -m | --simulation | Simulation: `sim1` (default) or `blinky`. See [Simulation](#simulation). |
 | -s | --host | Host to connect to (tcpip, ws1, ws2, mqtt), destination address (udp) or multicast group (multicast). |
 | -p | --port | Port to use for the connection. |
 | -P | --password | Password to use for the connection. |
@@ -245,7 +246,12 @@ Ip address is the ipv4 or ipv6 address for a device that has one. Set to all zer
 
 ## Simulation
 
-The software has the ability to provide many simulations. Currently only one called **sim1** is avilable.
+The simulator has two simulated nodes:
+
+* **sim1**, buttons, checkboxes, radio buttons and sliders (the default).
+* **blinky**, the VSCP blinky node, the same node as the blinky demos for real hardware.
+
+Select one with `-m` / `--simulation` on the command line, or with `simulation` in the `device` object of the configuration file (`1` or `"sim1"`, `2` or `"blinky"`). The configuration file wins.
 
 ### sim1
 
@@ -270,3 +276,57 @@ The MDF files are available from a public server as well
 
  * [sim1_l1.xml](http://eurosource.se/sim1_l1.xml)
  * [sim1_l1.json](http://eurosource.se/sim1_l1.xml)
+
+### blinky
+
+The VSCP blinky node, the smallest useful VSCP node, as in the blinky demos for real hardware, for example [vscp-demo-can4vscp-stm32f103-blinky](https://github.com/grodansparadis/vscp-demo-can4vscp-stm32f103-blinky). Use it to try VSCP Works, a decision matrix or your own software against a blinky node without any hardware.
+
+```bash
+vscpsim -m blinky -i tcpip -s localhost -u admin -P secret
+```
+
+or with the [sample configuration](https://github.com/grodansparadis/vscp-simulator/blob/main/debug/blinky.json): `vscpsim -f blinky.json`.
+
+The **Blinky** tab shows the LED and has the button. The node:
+
+* Blinks the LED. The interval is a register (default 500 ms). Interval zero stops the blinking.
+* Sends [TURN-ON](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.control?id=type5) and [START](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.information?id=type25) when the button is pressed and [STOP](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.information?id=type24) when it is released.
+* Sends [ON](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.information?id=type3) and [OFF](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.information?id=type4) when the LED is turned on or off by a register write or a decision matrix action (not when it blinks).
+* Runs a millisecond counter that can be read from registers.
+* Has a decision matrix with four rows, so events from other nodes can turn the LED on and off, start and stop the blinking and clear the counter.
+* Sends a heartbeat every minute.
+
+#### Registers (page 0)
+
+| Register | Name | Default | Stored | Description |
+|----------|------|---------|--------|-------------|
+| 0 | Zone | 0 | yes | Zone of the node |
+| 1 | Subzone | 0 | yes | Subzone of the node |
+| 2 | Status | | no | Bit 1: LED is on. Bit 0: button is pressed. Writing bit 1 turns the LED on or off |
+| 3 | Control | 0xCE | yes | Bit 7 blink, bit 6 button sends events, bit 3 TURN-ON on press, bit 2 START on press, bit 1 STOP on release, bit 0 run the counter |
+| 4 - 5 | Blink interval | 500 | yes | Milliseconds, MSB first |
+| 6 - 9 | Millisecond counter | | no | MSB first. Writing any of them clears the counter |
+| 10 | Button data byte 0 | 1 | yes | Data byte 0 of TURN-ON |
+| 11 | Button zone | 1 | yes | Zone of the button events |
+| 12 | Button subzone | 1 | yes | Subzone of the button events |
+| 0x60 - 0x7F | Decision matrix | 0 | yes | Four Level I rows of eight bytes |
+
+Writing 0x55 and then 0xAA to standard register 0xA2 restores the defaults (the nickname is kept). The stored registers are saved a second after the last change in a file per GUID, `blinky-<GUID>.json` in the application data folder (Linux: `~/.local/share/vscpsim`), and are read when the simulator starts.
+
+#### Decision matrix actions
+
+| Code | Action | Parameter |
+|------|--------|-----------|
+| 0 | No operation | |
+| 1 | Set the LED | 0 = off, 1 = on, 2 = toggle |
+| 2 | Turn the LED on | |
+| 3 | Turn the LED off | |
+| 4 | Toggle the LED | |
+| 5 | Start blinking (sets control bit 7) | |
+| 6 | Stop blinking (clears control bit 7) | |
+| 7 | Clear the millisecond counter | |
+
+A row is `oaddr, flags, class mask, class filter, type mask, type filter, action, parameter`. Flag bit 7 enables the row, bit 6 checks the sender's nickname, bit 4 the zone and bit 3 the subzone (255 matches every zone). The node uses the same rows when it runs as a Level II node.
+
+The standard registers report MDF URL `eurosource.se/blinky0.json` and firmware version 0.1.0 unless the configuration file sets others. The MDF is in the [MDF folder](https://github.com/grodansparadis/vscp-simulator/tree/main/mdf) as `blinky0.json` and on <https://eurosource.se/blinky0.json>.
+

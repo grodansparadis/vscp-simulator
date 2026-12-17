@@ -76,6 +76,13 @@ node.
 :   Bootloader flash blocks: the size of a block in bytes and the number of
     blocks.
 
+**-m**, **\-\-simulation** *sim1|blinky*
+:   The simulated node. **sim1** (default) has buttons, checkboxes, radio
+    buttons and sliders. **blinky** is the VSCP blinky node: an LED that
+    blinks, a button, a millisecond counter and a four row decision matrix
+    (MDF eurosource.se/blinky0.json). The configuration file can also set
+    it ("simulation" in the device object).
+
 **-f**, **\-\-cfgfile** *path*
 :   JSON configuration file with the node (GUID, nickname, MDF URL,
     registers, simulation) and the **interface** object.

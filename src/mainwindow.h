@@ -33,6 +33,9 @@
 #include <QMainWindow>
 #include <QScopedPointer>
 #include <QMessageBox>
+#include <QLabel>
+#include <QPushButton>
+#include <QTimer>
 
 #include <map>
 #include <set>
@@ -131,6 +134,13 @@ public slots:
 
 private slots:
 
+  /// Show the blinky state (LED, counter...) in the Blinky tab
+  void updateBlinky(void);
+
+  /// Blinky button pressed/released
+  void blinkyButtonPressed(void);
+  void blinkyButtonReleased(void);
+
   /*!
     Show about dialog
   */
@@ -204,6 +214,15 @@ private:
 
   // QT Log window
   std::shared_ptr<spdlog::sinks::qt_color_sink_mt> m_qt_sink;
+
+  /// Make the Blinky tab (replaces the sim1 Simulation tab)
+  void setupBlinkyTab(void);
+
+  // Blinky tab
+  QLabel* m_blinkyLed      = nullptr;
+  QLabel* m_blinkyInfo     = nullptr;
+  QPushButton* m_blinkyBtn = nullptr;
+  QTimer* m_blinkyTimer    = nullptr;
 };
 
 #endif

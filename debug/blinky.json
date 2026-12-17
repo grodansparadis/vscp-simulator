@@ -1,0 +1,19 @@
+{
+  "interface": {
+    "type": "tcpip",
+    "host": "tcp://localhost:9598",
+    "user": "admin",
+    "password": "secret"
+  },
+  "device": {
+    "name": "VSCP blinky node",
+    "level": 1,
+    "guid": "FF:FF:FF:FF:FF:FF:FF:FE:00:00:00:00:00:00:00:00",
+    "mdfurl": "eurosource.se/blinky0.json",
+    "nickname": "0xff",
+    "bootflag": 0,
+    "hertbeat-interval": 60000,
+    "firmware-version": [0, 1, 0],
+    "simulation": "blinky"
+  }
+}

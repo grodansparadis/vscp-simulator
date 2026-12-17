@@ -63,7 +63,7 @@ FetchContent_Declare(
 FetchContent_Declare(
   vscp_firmware
   GIT_REPOSITORY https://github.com/grodansparadis/vscp-firmware.git
-  GIT_TAG 15e2c04d192ea144590d7c97dcdc23649d7ee3a6
+  GIT_TAG 34edc31ce35ee3ac91e12b555b180b4b1b30e86e
 )
 FetchContent_Declare(
   json

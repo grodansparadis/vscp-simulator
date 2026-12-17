@@ -39,6 +39,7 @@
 #include <winsock2.h>
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <deque>
 #include <fstream>
@@ -73,6 +74,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJSEngine>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -191,11 +193,20 @@ btest::~btest()
   // Clear up simulation data
   if (nullptr != m_pSim) {
     switch (m_nSimulation) {
-      case 1:
+      case SIM_BLINKY: {
+        simulation_blinky_t* pblinky = (simulation_blinky_t*)m_pSim;
+        if (pblinky->dirty_time) {
+          saveBlinkyStore(pblinky);
+        }
+        delete pblinky;
+      } break;
+
+      case SIM_SIM1:
       default: {
         delete (simulation1_t*)m_pSim;
       } break;
     }
+    m_pSim = nullptr;
   }
 
   spdlog::drop_all();
@@ -835,8 +846,21 @@ btest::loadFirmwareConfig(QString& path)
       }
     }
 
-    if (jj.contains("simulation") && jj["simulation"].is_number_integer()) {
-      m_nSimulation = jj["simulation"];
+    // "simulation": 1 / "sim1" or 2 / "blinky"
+    if (jj.contains("simulation")) {
+      uint8_t sim = 0;
+      if (jj["simulation"].is_number_integer()) {
+        sim = simulationFromString(std::to_string((int)jj["simulation"]));
+      }
+      else if (jj["simulation"].is_string()) {
+        sim = simulationFromString(jj["simulation"].get<std::string>());
+      }
+      if (sim) {
+        m_nSimulation = sim;
+      }
+      else {
+        spdlog::error("Unknown simulation in the configuration file. Use sim1 or blinky.");
+      }
     }
 
   } // device
@@ -1072,14 +1096,26 @@ btest::getClientConfig(void)
 bool
 btest::initSimulationData(void)
 {
+  // Already set up (the main window is made again after a reset)
+  if (nullptr != m_pSim) {
+    return true;
+  }
+
   switch (m_nSimulation) {
+
+    case SIM_BLINKY:
+      initBlinky();
+      break;
 
     default:
       // Simulation is not defined we use sim1
-      spdlog::error("Invalid simulation set. Will use simulation 1");
-      break;
+      if (0 != m_nSimulation) {
+        spdlog::error("Invalid simulation set. Will use simulation 1");
+      }
+      m_nSimulation = SIM_SIM1;
+      // fall through
 
-    case 1: {
+    case SIM_SIM1: {
 
       m_pSim = new simulation1_t;
       memset(m_pSim, 0, sizeof(simulation1_t));
@@ -1498,6 +1534,674 @@ btest::reportDM_sim1(void)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+//                           BLINKY SIMULATION
+//
+// The VSCP blinky node, as in the blinky demos for real hardware. Registers,
+// events and decision matrix as in https://eurosource.se/blinky0.json
+///////////////////////////////////////////////////////////////////////////////
+
+///////////////////////////////////////////////////////////////////////////////
+// simulationFromString
+//
+
+uint8_t
+btest::simulationFromString(const std::string& str)
+{
+  std::string name = str;
+  vscp_trim(name);
+  vscp_makeLower(name);
+
+  if (("1" == name) || ("sim1" == name)) {
+    return SIM_SIM1;
+  }
+  if (("2" == name) || ("blinky" == name)) {
+    return SIM_BLINKY;
+  }
+  return 0;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// setBlinkyDefaults
+//
+
+void
+btest::setBlinkyDefaults(simulation_blinky_t* pblinky)
+{
+  pblinky->zone           = 0;
+  pblinky->subzone        = 0;
+  pblinky->control        = BLINKY_DEFAULT_CONTROL;
+  pblinky->interval       = BLINKY_DEFAULT_INTERVAL;
+  pblinky->button_byte0   = BLINKY_DEFAULT_BUTTON_DATA;
+  pblinky->button_zone    = 1;
+  pblinky->button_subzone = 1;
+  memset(pblinky->dm, 0, sizeof(pblinky->dm));
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// blinkyStoreFile
+//
+// One file per GUID, so several simulated blinky nodes keep their own
+// settings.
+//
+
+QString
+btest::blinkyStoreFile(void)
+{
+  QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+  if (folder.isEmpty()) {
+    folder = QDir::homePath() + "/.vscpsim";
+  }
+  cguid guid(m_firmware_cfg.guid);
+  std::string strguid = guid.toString();
+  std::replace(strguid.begin(), strguid.end(), ':', '-');
+  return folder + "/blinky-" + QString::fromStdString(strguid) + ".json";
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// loadBlinkyStore
+//
+
+void
+btest::loadBlinkyStore(simulation_blinky_t* pblinky)
+{
+  QString path = blinkyStoreFile();
+  std::ifstream in(path.toStdString());
+  if (!in.is_open()) {
+    spdlog::info("Blinky: no stored registers in {}, using the defaults", path.toStdString());
+    return;
+  }
+
+  try {
+    json j;
+    in >> j;
+    auto getu8 = [&j](const char* key, uint8_t& v) {
+      if (j.contains(key) && j[key].is_number_integer()) {
+        v = (uint8_t)j[key].get<int>();
+      }
+    };
+    getu8("zone", pblinky->zone);
+    getu8("subzone", pblinky->subzone);
+    getu8("control", pblinky->control);
+    getu8("button-byte0", pblinky->button_byte0);
+    getu8("button-zone", pblinky->button_zone);
+    getu8("button-subzone", pblinky->button_subzone);
+    if (j.contains("interval") && j["interval"].is_number_integer()) {
+      pblinky->interval = (uint16_t)j["interval"].get<int>();
+    }
+    if (j.contains("dm") && j["dm"].is_array()) {
+      size_t i = 0;
+      for (auto& v : j["dm"]) {
+        if ((i < sizeof(pblinky->dm)) && v.is_number_integer()) {
+          pblinky->dm[i] = (uint8_t)v.get<int>();
+        }
+        i++;
+      }
+    }
+    spdlog::info("Blinky: stored registers read from {}", path.toStdString());
+  }
+  catch (const std::exception& ex) {
+    spdlog::error("Blinky: can't read {}: {}", path.toStdString(), ex.what());
+  }
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// saveBlinkyStore
+//
+
+void
+btest::saveBlinkyStore(simulation_blinky_t* pblinky)
+{
+  QString path = blinkyStoreFile();
+  QDir().mkpath(QFileInfo(path).absolutePath());
+
+  json j;
+  j["zone"]           = pblinky->zone;
+  j["subzone"]        = pblinky->subzone;
+  j["control"]        = pblinky->control;
+  j["interval"]       = pblinky->interval;
+  j["button-byte0"]   = pblinky->button_byte0;
+  j["button-zone"]    = pblinky->button_zone;
+  j["button-subzone"] = pblinky->button_subzone;
+  j["dm"]             = json::array();
+  for (size_t i = 0; i < sizeof(pblinky->dm); i++) {
+    j["dm"].push_back(pblinky->dm[i]);
+  }
+
+  std::ofstream out(path.toStdString());
+  if (!out.is_open()) {
+    spdlog::error("Blinky: can't write {}", path.toStdString());
+    return;
+  }
+  out << j.dump(2) << std::endl;
+  pblinky->dirty_time = 0;
+  spdlog::debug("Blinky: stored registers saved to {}", path.toStdString());
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// initBlinky
+//
+
+void
+btest::initBlinky(void)
+{
+  simulation_blinky_t* pblinky = new simulation_blinky_t;
+  memset(pblinky, 0, sizeof(simulation_blinky_t));
+  setBlinkyDefaults(pblinky);
+  loadBlinkyStore(pblinky);
+
+  uint32_t now        = vscp_getMsTimeStamp();
+  pblinky->last_blink = now;
+  pblinky->last_tick  = now;
+
+  // Zone/subzone of heartbeats and decision matrix zone checks
+  m_firmware_cfg.index   = 0;
+  m_firmware_cfg.zone    = pblinky->zone;
+  m_firmware_cfg.subzone = pblinky->subzone;
+
+  // The blinky decision matrix: four Level I rows (eight bytes) at 0x60 on
+  // page 0, also when the node runs as a Level II node. The firmware
+  // library matches the rows and calls dmAction().
+  m_firmware_cfg.sizeDmRow     = BLINKY_DM_ROW_SIZE;
+  m_firmware_cfg.bDmLevel1Rows = 1;
+  m_firmware_cfg.regOffsetDm   = BLINKY_REG_DM_START;
+  m_firmware_cfg.pageDm        = 0;
+  m_firmware_cfg.pDm           = pblinky->dm;
+  m_firmware_cfg.nDmRows       = BLINKY_DM_ROWS;
+
+  // Defaults the configuration file did not set
+  if (0 == m_firmware_cfg.mdfurl[0]) {
+    strncpy((char*)m_firmware_cfg.mdfurl, "eurosource.se/blinky0.json", sizeof(m_firmware_cfg.mdfurl) - 1);
+  }
+  if (0 == m_firmware_cfg.interval_heartbeat) {
+    m_firmware_cfg.interval_heartbeat = 60000; // Every minute
+  }
+  if (!m_firmware_cfg.firmware_major_version && !m_firmware_cfg.firmware_minor_version &&
+      !m_firmware_cfg.firmware_sub_minor_version) {
+    m_firmware_cfg.firmware_minor_version = 1; // 0.1.0 as the blinky demos
+  }
+
+  // Registers shown in the register list
+  for (int i = BLINKY_REG_ZONE; i <= BLINKY_REG_BUTTON_SUBZONE; i++) {
+    m_regmap[i] = nullptr;
+  }
+  for (int i = BLINKY_REG_DM_START; i < BLINKY_REG_DM_START + BLINKY_DM_SIZE; i++) {
+    m_regmap[i] = nullptr;
+  }
+  for (int i = 128; i <= 255; i++) {
+    m_regmap[i] = nullptr;
+  }
+
+  {
+    std::lock_guard<std::recursive_mutex> lock(m_mutexSim);
+    m_pSim = pblinky;
+  }
+
+  spdlog::info("Blinky simulation: interval {} ms, control 0x{:02X}", pblinky->interval, pblinky->control);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// sendNodeEvent
+//
+
+int
+btest::sendNodeEvent(uint16_t vscp_class, uint16_t vscp_type, uint8_t d0, uint8_t d1, uint8_t d2)
+{
+  // No events before the node has a nickname (Level I)
+  if ((VSCP_LEVEL1 == m_firmware_cfg.level) && (VSCP_ADDRESS_NEW_NODE == m_firmware_cfg.nickname)) {
+    return VSCP_ERROR_INIT_MISSING;
+  }
+
+  vscpEventEx ex;
+  memset(&ex, 0, sizeof(ex));
+  ex.head = VSCP_PRIORITY_NORMAL;
+  memcpy(ex.GUID, m_firmware_cfg.guid, 16);
+  if (VSCP_LEVEL1 == m_firmware_cfg.level) {
+    ex.GUID[14] = (m_firmware_cfg.nickname >> 8) & 0xff;
+    ex.GUID[15] = m_firmware_cfg.nickname & 0xff;
+  }
+  ex.vscp_class = vscp_class;
+  ex.vscp_type  = vscp_type;
+  ex.sizeData   = 3;
+  ex.data[0]    = d0;
+  ex.data[1]    = d1;
+  ex.data[2]    = d2;
+
+  spdlog::debug("Blinky: send {}:{} [{},{},{}]", vscp_class, vscp_type, d0, d1, d2);
+  return sendEvent(ex);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// setBlinkyLed
+//
+// ON/OFF is sent only when the state changes, and not by the blinking (two
+// events a second from every node would flood the bus).
+//
+
+void
+btest::setBlinkyLed(bool bOn, bool bSendEvent)
+{
+  std::lock_guard<std::recursive_mutex> lock(m_mutexSim);
+  simulation_blinky_t* pblinky = (simulation_blinky_t*)m_pSim;
+  if (nullptr == pblinky) {
+    return;
+  }
+
+  bool bWasOn  = pblinky->led;
+  pblinky->led = bOn;
+  uint8_t status = (pblinky->led ? BLINKY_STATUS_LED : 0) | (pblinky->button ? BLINKY_STATUS_BUTTON : 0);
+  emit updateRegister(BLINKY_REG_STATUS, 0, status);
+
+  if (bSendEvent && (bWasOn != bOn)) {
+    sendNodeEvent(VSCP_CLASS1_INFORMATION,
+                  bOn ? VSCP_TYPE_INFORMATION_ON : VSCP_TYPE_INFORMATION_OFF,
+                  0,
+                  pblinky->zone,
+                  pblinky->subzone);
+  }
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// readRegister_blinky
+//
+
+int
+btest::readRegister_blinky(uint16_t page, uint32_t reg, uint8_t* pval)
+{
+  if (nullptr == pval) {
+    return VSCP_ERROR_INVALID_POINTER;
+  }
+
+  std::lock_guard<std::recursive_mutex> lock(m_mutexSim);
+  simulation_blinky_t* pblinky = (simulation_blinky_t*)m_pSim;
+  if (nullptr == pblinky) {
+    return VSCP_ERROR_INVALID_POINTER;
+  }
+
+  if (0 != page) {
+    return VSCP_ERROR_INDEX_OOB;
+  }
+
+  if ((reg >= BLINKY_REG_DM_START) && (reg < (BLINKY_REG_DM_START + BLINKY_DM_SIZE))) {
+    *pval = pblinky->dm[reg - BLINKY_REG_DM_START];
+    return VSCP_ERROR_SUCCESS;
+  }
+
+  switch (reg) {
+    case BLINKY_REG_ZONE:
+      *pval = pblinky->zone;
+      break;
+    case BLINKY_REG_SUBZONE:
+      *pval = pblinky->subzone;
+      break;
+    case BLINKY_REG_STATUS:
+      *pval = (pblinky->led ? BLINKY_STATUS_LED : 0) | (pblinky->button ? BLINKY_STATUS_BUTTON : 0);
+      break;
+    case BLINKY_REG_CONTROL:
+      *pval = pblinky->control;
+      break;
+    case BLINKY_REG_INTERVAL_MSB:
+      *pval = (pblinky->interval >> 8) & 0xff;
+      break;
+    case BLINKY_REG_INTERVAL_LSB:
+      *pval = pblinky->interval & 0xff;
+      break;
+    case BLINKY_REG_COUNTER_3:
+    case BLINKY_REG_COUNTER_3 + 1:
+    case BLINKY_REG_COUNTER_3 + 2:
+    case BLINKY_REG_COUNTER_0:
+      *pval = (pblinky->counter >> (8 * (BLINKY_REG_COUNTER_0 - reg))) & 0xff;
+      emit updateRegister(reg, 0, *pval);
+      break;
+    case BLINKY_REG_BUTTON_BYTE0:
+      *pval = pblinky->button_byte0;
+      break;
+    case BLINKY_REG_BUTTON_ZONE:
+      *pval = pblinky->button_zone;
+      break;
+    case BLINKY_REG_BUTTON_SUBZONE:
+      *pval = pblinky->button_subzone;
+      break;
+    default:
+      return VSCP_ERROR_INDEX_OOB;
+  }
+
+  return VSCP_ERROR_SUCCESS;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// writeRegister_blinky
+//
+
+int
+btest::writeRegister_blinky(uint16_t page, uint32_t reg, uint8_t val)
+{
+  std::lock_guard<std::recursive_mutex> lock(m_mutexSim);
+  simulation_blinky_t* pblinky = (simulation_blinky_t*)m_pSim;
+  if (nullptr == pblinky) {
+    return VSCP_ERROR_INVALID_POINTER;
+  }
+
+  if (0 != page) {
+    return VSCP_ERROR_INDEX_OOB;
+  }
+
+  bool bStored = true;
+
+  if ((reg >= BLINKY_REG_DM_START) && (reg < (BLINKY_REG_DM_START + BLINKY_DM_SIZE))) {
+    pblinky->dm[reg - BLINKY_REG_DM_START] = val;
+  }
+  else {
+    switch (reg) {
+      case BLINKY_REG_ZONE:
+        pblinky->zone       = val;
+        m_firmware_cfg.zone = val;
+        break;
+      case BLINKY_REG_SUBZONE:
+        pblinky->subzone       = val;
+        m_firmware_cfg.subzone = val;
+        break;
+      case BLINKY_REG_STATUS:
+        // Only the LED bit can be written. It turns the LED on or off.
+        bStored = false;
+        setBlinkyLed((val & BLINKY_STATUS_LED) ? true : false, true);
+        break;
+      case BLINKY_REG_CONTROL:
+        pblinky->control    = val;
+        pblinky->last_blink = vscp_getMsTimeStamp();
+        break;
+      case BLINKY_REG_INTERVAL_MSB:
+        pblinky->interval = (uint16_t)((val << 8) | (pblinky->interval & 0xff));
+        break;
+      case BLINKY_REG_INTERVAL_LSB:
+        pblinky->interval = (uint16_t)((pblinky->interval & 0xff00) | val);
+        break;
+      case BLINKY_REG_COUNTER_3:
+      case BLINKY_REG_COUNTER_3 + 1:
+      case BLINKY_REG_COUNTER_3 + 2:
+      case BLINKY_REG_COUNTER_0:
+        // Any write clears the counter
+        bStored          = false;
+        pblinky->counter = 0;
+        for (uint32_t r = BLINKY_REG_COUNTER_3; r <= BLINKY_REG_COUNTER_0; r++) {
+          emit updateRegister(r, 0, 0);
+        }
+        break;
+      case BLINKY_REG_BUTTON_BYTE0:
+        pblinky->button_byte0 = val;
+        break;
+      case BLINKY_REG_BUTTON_ZONE:
+        pblinky->button_zone = val;
+        break;
+      case BLINKY_REG_BUTTON_SUBZONE:
+        pblinky->button_subzone = val;
+        break;
+      default:
+        return VSCP_ERROR_INDEX_OOB;
+    }
+  }
+
+  if (bStored) {
+    pblinky->dirty_time = vscp_getMsTimeStamp() | 1; // Never zero
+    uint8_t newval      = 0;
+    readRegister_blinky(page, reg, &newval);
+    emit updateRegister(reg, page, newval);
+  }
+
+  return VSCP_ERROR_SUCCESS;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// tickBlinky
+//
+
+void
+btest::tickBlinky(void)
+{
+  std::lock_guard<std::recursive_mutex> lock(m_mutexSim);
+  simulation_blinky_t* pblinky = (simulation_blinky_t*)m_pSim;
+  if (nullptr == pblinky) {
+    return;
+  }
+
+  uint32_t now     = vscp_getMsTimeStamp();
+  uint32_t elapsed = now - pblinky->last_tick;
+  pblinky->last_tick = now;
+
+  // Millisecond counter
+  if (pblinky->control & BLINKY_CTRL_COUNTER) {
+    pblinky->counter += elapsed;
+  }
+
+  // Blink. Interval zero stops the blinking.
+  if ((pblinky->control & BLINKY_CTRL_BLINK) && pblinky->interval) {
+    if ((now - pblinky->last_blink) >= pblinky->interval) {
+      pblinky->last_blink = now;
+      setBlinkyLed(!pblinky->led, false);
+    }
+  }
+  else {
+    pblinky->last_blink = now;
+  }
+
+  // Save stored registers a second after the last change
+  if (pblinky->dirty_time && ((now - pblinky->dirty_time) >= BLINKY_SAVE_DELAY)) {
+    saveBlinkyStore(pblinky);
+  }
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// blinkyButton
+//
+
+void
+btest::blinkyButton(bool bPressed)
+{
+  std::lock_guard<std::recursive_mutex> lock(m_mutexSim);
+  simulation_blinky_t* pblinky = (simulation_blinky_t*)m_pSim;
+  if ((nullptr == pblinky) || (SIM_BLINKY != m_nSimulation)) {
+    return;
+  }
+
+  pblinky->button = bPressed;
+  uint8_t status  = (pblinky->led ? BLINKY_STATUS_LED : 0) | (pblinky->button ? BLINKY_STATUS_BUTTON : 0);
+  emit updateRegister(BLINKY_REG_STATUS, 0, status);
+
+  spdlog::info("Blinky: button {}", bPressed ? "pressed" : "released");
+
+  if (!(pblinky->control & BLINKY_CTRL_BUTTON_EVENTS)) {
+    return;
+  }
+
+  if (bPressed) {
+    if (pblinky->control & BLINKY_CTRL_SEND_TURNON) {
+      sendNodeEvent(VSCP_CLASS1_CONTROL,
+                    VSCP_TYPE_CONTROL_TURNON,
+                    pblinky->button_byte0,
+                    pblinky->button_zone,
+                    pblinky->button_subzone);
+    }
+    if (pblinky->control & BLINKY_CTRL_SEND_START) {
+      // START reserves data byte 0
+      sendNodeEvent(VSCP_CLASS1_INFORMATION,
+                    VSCP_TYPE_INFORMATION_START,
+                    0,
+                    pblinky->button_zone,
+                    pblinky->button_subzone);
+    }
+  }
+  else if (pblinky->control & BLINKY_CTRL_SEND_STOP) {
+    // STOP reserves data byte 0
+    sendNodeEvent(VSCP_CLASS1_INFORMATION,
+                  VSCP_TYPE_INFORMATION_STOP,
+                  0,
+                  pblinky->button_zone,
+                  pblinky->button_subzone);
+  }
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// dmAction_blinky
+//
+
+int
+btest::dmAction_blinky(uint8_t action, uint8_t param)
+{
+  std::lock_guard<std::recursive_mutex> lock(m_mutexSim);
+  simulation_blinky_t* pblinky = (simulation_blinky_t*)m_pSim;
+  if (nullptr == pblinky) {
+    return VSCP_ERROR_INVALID_POINTER;
+  }
+
+  spdlog::info("Blinky: DM action {} param {}", action, param);
+
+  switch (action) {
+    case BLINKY_ACTION_SET_LED:
+      if (0 == param) {
+        setBlinkyLed(false, true);
+      }
+      else if (1 == param) {
+        setBlinkyLed(true, true);
+      }
+      else if (2 == param) {
+        setBlinkyLed(!pblinky->led, true);
+      }
+      break;
+
+    case BLINKY_ACTION_LED_ON:
+      setBlinkyLed(true, true);
+      break;
+
+    case BLINKY_ACTION_LED_OFF:
+      setBlinkyLed(false, true);
+      break;
+
+    case BLINKY_ACTION_LED_TOGGLE:
+      setBlinkyLed(!pblinky->led, true);
+      break;
+
+    case BLINKY_ACTION_BLINK_START:
+      if (!(pblinky->control & BLINKY_CTRL_BLINK)) {
+        pblinky->control |= BLINKY_CTRL_BLINK;
+        pblinky->last_blink = vscp_getMsTimeStamp();
+        pblinky->dirty_time = pblinky->last_blink | 1;
+        emit updateRegister(BLINKY_REG_CONTROL, 0, pblinky->control);
+      }
+      break;
+
+    case BLINKY_ACTION_BLINK_STOP:
+      if (pblinky->control & BLINKY_CTRL_BLINK) {
+        pblinky->control &= (uint8_t)~BLINKY_CTRL_BLINK;
+        pblinky->dirty_time = vscp_getMsTimeStamp() | 1;
+        emit updateRegister(BLINKY_REG_CONTROL, 0, pblinky->control);
+      }
+      break;
+
+    case BLINKY_ACTION_CLEAR_COUNT:
+      pblinky->counter = 0;
+      break;
+
+    case BLINKY_ACTION_NOOP:
+    default:
+      break;
+  }
+
+  return VSCP_ERROR_SUCCESS;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// getBlinkyState
+//
+
+btest::BlinkyState
+btest::getBlinkyState(void)
+{
+  BlinkyState state;
+  memset(&state, 0, sizeof(state));
+
+  std::lock_guard<std::recursive_mutex> lock(m_mutexSim);
+  simulation_blinky_t* pblinky = (simulation_blinky_t*)m_pSim;
+  if ((nullptr == pblinky) || (SIM_BLINKY != m_nSimulation)) {
+    return state;
+  }
+
+  state.led            = pblinky->led;
+  state.button         = pblinky->button;
+  state.control        = pblinky->control;
+  state.interval       = pblinky->interval;
+  state.counter        = pblinky->counter;
+  state.zone           = pblinky->zone;
+  state.subzone        = pblinky->subzone;
+  state.button_zone    = pblinky->button_zone;
+  state.button_subzone = pblinky->button_subzone;
+  return state;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// dmAction
+//
+
+int
+btest::dmAction(uint8_t action, const uint8_t* pparam)
+{
+  switch (m_nSimulation) {
+    case SIM_BLINKY:
+      return dmAction_blinky(action, (nullptr != pparam) ? *pparam : 0);
+
+    default:
+      spdlog::debug("DM action {0}", action);
+      return VSCP_ERROR_SUCCESS;
+  }
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// restoreDefaults
+//
+
+int
+btest::restoreDefaults(void)
+{
+  spdlog::info("Restore defaults requested");
+
+  switch (m_nSimulation) {
+    case SIM_BLINKY: {
+      std::lock_guard<std::recursive_mutex> lock(m_mutexSim);
+      simulation_blinky_t* pblinky = (simulation_blinky_t*)m_pSim;
+      if (nullptr == pblinky) {
+        return VSCP_ERROR_INVALID_POINTER;
+      }
+      setBlinkyDefaults(pblinky);
+      m_firmware_cfg.zone    = pblinky->zone;
+      m_firmware_cfg.subzone = pblinky->subzone;
+      saveBlinkyStore(pblinky);
+      for (auto& item : m_regmap) {
+        if (item.first < 128) {
+          uint8_t val = 0;
+          readRegister_blinky(0, item.first, &val);
+          emit updateRegister(item.first, 0, val);
+        }
+      }
+    } break;
+
+    default:
+      break;
+  }
+
+  return VSCP_ERROR_SUCCESS;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// simulationTick
+//
+
+void
+btest::simulationTick(void)
+{
+  if (SIM_BLINKY == m_nSimulation) {
+    tickBlinky();
+  }
+}
+
+///////////////////////////////////////////////////////////////////////////////
 //                  Handlers for VSCP Firmware callbacks
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -1509,6 +2213,9 @@ int
 btest::readRegister(uint16_t page, uint32_t reg, uint8_t* pval)
 {
   switch (m_nSimulation) {
+    case SIM_BLINKY:
+      return readRegister_blinky(page, reg, pval);
+
     case 0:
     default:
       return readRegister_sim1(page, reg, pval);
@@ -1525,6 +2232,9 @@ int
 btest::writeRegister(uint16_t page, uint32_t reg, uint8_t val)
 {
   switch (m_nSimulation) {
+    case SIM_BLINKY:
+      return writeRegister_blinky(page, reg, val);
+
     case 0:
     default:
       return writeRegister_sim1(page, reg, val);
@@ -1541,6 +2251,9 @@ int
 btest::writeSliderValue(uint8_t idx, int value)
 {
   switch (m_nSimulation) {
+    case SIM_BLINKY:
+      return VSCP_ERROR_SUCCESS; // No sliders
+
     case 0:
     default:
       return writeSliderValue_sim1(idx, value);
@@ -1832,6 +2545,9 @@ int
 btest::buttonPress(int idx)
 {
   switch (m_nSimulation) {
+    case SIM_BLINKY:
+      return VSCP_ERROR_SUCCESS; // Not a control of this simulation
+
     case 0:
     default:
       return buttonPress_sim1(idx);
@@ -1898,6 +2614,9 @@ int
 btest::checkboxClick(int idx, bool checked)
 {
   switch (m_nSimulation) {
+    case SIM_BLINKY:
+      return VSCP_ERROR_SUCCESS; // Not a control of this simulation
+
     case 0:
     default:
       return checkboxClick_sim1(idx, checked);
@@ -1972,6 +2691,9 @@ int
 btest::radioClick(int idx, bool checked)
 {
   switch (m_nSimulation) {
+    case SIM_BLINKY:
+      return VSCP_ERROR_SUCCESS; // Not a control of this simulation
+
     case 0:
     default:
       return radioClick_sim1(idx, checked);
@@ -2486,6 +3208,9 @@ THREAD_START:
       }
 
       rv = vscp_frmw2_work(&pbtest->m_firmware_cfg, pev);
+
+      // Timed work of the simulation (blink, counters...)
+      pbtest->simulationTick();
 
       // The firmware does not keep the event
       delete[] ev.pdata;

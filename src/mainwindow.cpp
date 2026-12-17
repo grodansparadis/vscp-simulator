@@ -2,6 +2,10 @@
 #include "ui_mainwindow.h"
 
 #include <QtGlobal>
+#include <QFont>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QVBoxLayout>
 
 #include "btest.h"
 
@@ -189,10 +193,15 @@ MainWindow::init(void)
   // Registers
   initRegisters();
 
-  // RGB Colors
-  updateRegister(82, 0, 0xff);
-  updateRegister(83, 0, 0xff);
-  updateRegister(84, 0, 0xff);
+  if (btest::SIM_BLINKY == papp->m_nSimulation) {
+    setupBlinkyTab();
+  }
+  else {
+    // RGB Colors
+    updateRegister(82, 0, 0xff);
+    updateRegister(83, 0, 0xff);
+    updateRegister(84, 0, 0xff);
+  }
 
   // Standard registers
   papp->standardRegHasChanged(VSCP_STD_REGISTER_ALARM_STATUS);
@@ -1248,4 +1257,126 @@ MainWindow::sliderChanged_s9(int value)
 
   spdlog::info("Checkbox s9 changed {}", value);
   papp->writeSliderValue(9, value);
+}
+
+//=============================================================================
+//                                 BLINKY
+//=============================================================================
+
+///////////////////////////////////////////////////////////////////////////////
+// setupBlinkyTab
+//
+
+void
+MainWindow::setupBlinkyTab(void)
+{
+  // The sim1 controls are not used by this simulation
+  int idx = ui->tabWidget->indexOf(ui->tab_sim);
+  if (idx >= 0) {
+    ui->tabWidget->removeTab(idx);
+  }
+
+  QWidget* tab         = new QWidget();
+  QVBoxLayout* vlayout = new QVBoxLayout(tab);
+
+  QLabel* title = new QLabel(tr("<b>VSCP blinky node</b> - "
+                                "<a href=\"https://eurosource.se/blinky0.json\">MDF blinky0</a>"));
+  title->setOpenExternalLinks(true);
+  vlayout->addWidget(title);
+
+  QHBoxLayout* hlayout = new QHBoxLayout();
+
+  m_blinkyLed = new QLabel();
+  m_blinkyLed->setFixedSize(96, 96);
+  m_blinkyLed->setToolTip(tr("The blinky LED (status register 2, bit 1)"));
+  hlayout->addWidget(m_blinkyLed);
+
+  m_blinkyBtn = new QPushButton(tr("Button"));
+  m_blinkyBtn->setMinimumSize(120, 60);
+  m_blinkyBtn->setToolTip(tr("Press: TURN-ON and START. Release: STOP (control register 3)"));
+  hlayout->addWidget(m_blinkyBtn);
+  hlayout->addStretch();
+  vlayout->addLayout(hlayout);
+
+  m_blinkyInfo = new QLabel();
+  m_blinkyInfo->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  QFont mono("Monospace");
+  mono.setStyleHint(QFont::TypeWriter);
+  m_blinkyInfo->setFont(mono);
+  vlayout->addWidget(m_blinkyInfo);
+  vlayout->addStretch();
+
+  ui->tabWidget->insertTab((idx >= 0) ? idx : ui->tabWidget->count(), tab, tr("Blinky"));
+
+  connect(m_blinkyBtn, &QPushButton::pressed, this, &MainWindow::blinkyButtonPressed);
+  connect(m_blinkyBtn, &QPushButton::released, this, &MainWindow::blinkyButtonReleased);
+
+  m_blinkyTimer = new QTimer(this);
+  connect(m_blinkyTimer, &QTimer::timeout, this, &MainWindow::updateBlinky);
+  m_blinkyTimer->start(50);
+  updateBlinky();
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// updateBlinky
+//
+
+void
+MainWindow::updateBlinky(void)
+{
+  if ((nullptr == m_blinkyLed) || (nullptr == m_blinkyInfo)) {
+    return;
+  }
+
+  btest* papp               = (btest*)QCoreApplication::instance();
+  btest::BlinkyState state = papp->getBlinkyState();
+
+  m_blinkyLed->setStyleSheet(state.led ? "background-color: #ff3020; border-radius: 48px; border: 3px solid #802010;"
+                                       : "background-color: #402020; border-radius: 48px; border: 3px solid #201010;");
+
+  auto onoff = [](bool b) {
+    return b ? QString("on") : QString("off");
+  };
+
+  QString str;
+  str += QString("LED              %1\n").arg(onoff(state.led));
+  str += QString("Blinking         %1, every %2 ms\n")
+           .arg(onoff((state.control & BLINKY_CTRL_BLINK) && state.interval))
+           .arg(state.interval);
+  str += QString("Button           %1\n").arg(state.button ? "pressed" : "released");
+  str += QString("Button events    %1 (TURN-ON %2, START %3, STOP %4)\n")
+           .arg(onoff(state.control & BLINKY_CTRL_BUTTON_EVENTS))
+           .arg(onoff(state.control & BLINKY_CTRL_SEND_TURNON))
+           .arg(onoff(state.control & BLINKY_CTRL_SEND_START))
+           .arg(onoff(state.control & BLINKY_CTRL_SEND_STOP));
+  str += QString("Counter          %1 ms (%2)\n").arg(state.counter).arg(onoff(state.control & BLINKY_CTRL_COUNTER));
+  str += QString("Zone/subzone     %1/%2\n").arg(state.zone).arg(state.subzone);
+  str += QString("Button zone/sub  %1/%2\n").arg(state.button_zone).arg(state.button_subzone);
+  str += QString("Control          0x%1\n").arg(state.control, 2, 16, QChar('0'));
+  str += QString("Nickname         %1").arg((VSCP_ADDRESS_NEW_NODE == papp->m_firmware_cfg.nickname)
+                                               ? QString("not yet assigned")
+                                               : QString::number(papp->m_firmware_cfg.nickname));
+  m_blinkyInfo->setText(str);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// blinkyButtonPressed
+//
+
+void
+MainWindow::blinkyButtonPressed(void)
+{
+  btest* papp = (btest*)QCoreApplication::instance();
+  papp->blinkyButton(true);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// blinkyButtonReleased
+//
+
+void
+MainWindow::blinkyButtonReleased(void)
+{
+  btest* papp = (btest*)QCoreApplication::instance();
+  papp->blinkyButton(false);
 }

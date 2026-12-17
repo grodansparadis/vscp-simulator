@@ -123,7 +123,7 @@ main(int argc, char* argv[])
   QCommandLineOption guidOption(
     QStringList() << "g"
                   << "guid",
-    QApplication::translate("main", "GUID to use for this client"),
+    QApplication::translate("main", "GUID of the simulated node"),
     "guid",
     "00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00");
   parser.addOption(guidOption);
@@ -183,6 +183,14 @@ main(int argc, char* argv[])
                                  "(0|1)",
                                  "0");
   parser.addOption(levelOption);
+
+  // Simulation (-m, --simulation)
+  QCommandLineOption simulationOption(QStringList() << "m"
+                                                    << "simulation",
+                                      QApplication::translate("main", "Simulation: sim1 (buttons, checkboxes, sliders) or blinky (the VSCP blinky node)"),
+                                      "(sim1|blinky)",
+                                      "sim1");
+  parser.addOption(simulationOption);
 
   // Configuration file
   QCommandLineOption fileOption(QStringList() << "f"
@@ -268,6 +276,23 @@ main(int argc, char* argv[])
     }
   }
 
+  // GUID of the node. The configuration file can also set it.
+  if (parser.isSet(guidOption)) {
+    cguid guid;
+    guid.getFromString(parser.value(guidOption).toStdString());
+    memcpy(app.m_firmware_cfg.guid, guid.getGUID(), 16);
+  }
+
+  // Simulation. The configuration file can also set it.
+  if (parser.isSet(simulationOption)) {
+    uint8_t sim = btest::simulationFromString(parser.value(simulationOption).toStdString());
+    if (0 == sim) {
+      spdlog::error("Unknown simulation '{}'. Use sim1 or blinky.", parser.value(simulationOption).toStdString());
+      exit(1);
+    }
+    app.m_nSimulation = sim;
+  }
+
   app.m_configpath = parser.value(fileOption).trimmed();
   if (app.m_configpath.size() && !vscp_fileExists(app.m_configpath.toStdString())) {
     spdlog::error("Configuration file does not exist ('{}')", app.m_configpath.toStdString());
@@ -281,8 +306,8 @@ main(int argc, char* argv[])
     rv = app.loadFirmwareConfig(app.m_configpath);
   }
 
-  // Initialize simulation memory
-  // app.initSimulationData();
+  // Initialize simulation memory before the worker thread starts, it uses it
+  app.initSimulationData();
 
   // Init the interface/hardware
   // if (VSCP_ERROR_SUCCESS != (rv = app.vscpboot_init_hardware())) {

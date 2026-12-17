@@ -340,17 +340,17 @@ frmw2_send_event(vscp_frmw2_firmware_context_t* pctx, vscp_event_t* pev)
   return app(pctx)->sendEvent(ex);
 }
 
-// Decision matrix action. The simulation has no actions of its own.
+// Decision matrix action, handed to the active simulation
 int
-frmw2_dm_action(vscp_frmw2_firmware_context_t* /*pctx*/,
+frmw2_dm_action(vscp_frmw2_firmware_context_t* pctx,
                 const vscp_event_t* pev,
                 uint8_t action,
-                const uint8_t* /*pparam*/)
+                const uint8_t* pparam)
 {
   if (nullptr != pev) {
     spdlog::debug("DM action {0} for event {1}:{2}", action, pev->vscp_class, pev->vscp_type);
   }
-  return VSCP_ERROR_SUCCESS;
+  return app(pctx)->dmAction(action, pparam);
 }
 
 int
@@ -412,10 +412,9 @@ frmw2_stdreg_change(vscp_frmw2_firmware_context_t* pctx, uint32_t stdreg)
 }
 
 int
-frmw2_restore_defaults(vscp_frmw2_firmware_context_t* /*pctx*/)
+frmw2_restore_defaults(vscp_frmw2_firmware_context_t* pctx)
 {
-  spdlog::info("Restore defaults requested");
-  return VSCP_ERROR_SUCCESS;
+  return app(pctx)->restoreDefaults();
 }
 
 /*
