@@ -1692,6 +1692,7 @@ btest::initBlinky(void)
   uint32_t now        = vscp_getMsTimeStamp();
   pblinky->last_blink = now;
   pblinky->last_tick  = now;
+  pblinky->blinking   = (pblinky->control & BLINKY_CTRL_ENABLE_LED) && pblinky->interval;
 
   // Zone/subzone of heartbeats and decision matrix zone checks
   m_firmware_cfg.index   = 0;
@@ -1901,19 +1902,34 @@ btest::writeRegister_blinky(uint16_t page, uint32_t reg, uint8_t val)
         m_firmware_cfg.subzone = val;
         break;
       case BLINKY_REG_STATUS:
-        // Only the LED bit can be written. It turns the LED on or off.
+        // Only the LED bit can be written. It turns the LED on or off and
+        // stops the blinking, when the LED is enabled.
         bStored = false;
-        setBlinkyLed((val & BLINKY_STATUS_LED) ? true : false, true);
+        if (pblinky->control & BLINKY_CTRL_ENABLE_LED) {
+          pblinky->blinking = false;
+          setBlinkyLed((val & BLINKY_STATUS_LED) ? true : false, true);
+        }
         break;
-      case BLINKY_REG_CONTROL:
-        pblinky->control    = val;
-        pblinky->last_blink = vscp_getMsTimeStamp();
-        break;
+      case BLINKY_REG_CONTROL: {
+        // Enabling the LED starts the blinking (if an interval is set),
+        // disabling it stops the blinking
+        uint8_t old      = pblinky->control;
+        pblinky->control = val;
+        if (!(old & BLINKY_CTRL_ENABLE_LED) && (val & BLINKY_CTRL_ENABLE_LED)) {
+          pblinky->blinking   = (0 != pblinky->interval);
+          pblinky->last_blink = vscp_getMsTimeStamp();
+        }
+        else if (!(val & BLINKY_CTRL_ENABLE_LED)) {
+          pblinky->blinking = false;
+        }
+      } break;
       case BLINKY_REG_INTERVAL_MSB:
         pblinky->interval = (uint16_t)((val << 8) | (pblinky->interval & 0xff));
+        pblinky->blinking = (0 != pblinky->interval); // Zero stops the blinking
         break;
       case BLINKY_REG_INTERVAL_LSB:
         pblinky->interval = (uint16_t)((pblinky->interval & 0xff00) | val);
+        pblinky->blinking = (0 != pblinky->interval);
         break;
       case BLINKY_REG_COUNTER_3:
       case BLINKY_REG_COUNTER_3 + 1:
@@ -1969,11 +1985,16 @@ btest::tickBlinky(void)
 
   // Millisecond counter
   if (pblinky->control & BLINKY_CTRL_COUNTER) {
+    uint32_t before = pblinky->counter;
     pblinky->counter += elapsed;
+    if (pblinky->counter < before) {
+      // Wrapped: counter limit alarm (standard register 0x80, bit 7)
+      m_firmware_cfg.alarm_status |= BLINKY_ALARM_COUNTER_LIMIT;
+    }
   }
 
   // Blink. Interval zero stops the blinking.
-  if ((pblinky->control & BLINKY_CTRL_BLINK) && pblinky->interval) {
+  if (pblinky->blinking && (pblinky->control & BLINKY_CTRL_ENABLE_LED) && pblinky->interval) {
     if ((now - pblinky->last_blink) >= pblinky->interval) {
       pblinky->last_blink = now;
       setBlinkyLed(!pblinky->led, false);
@@ -2012,14 +2033,16 @@ btest::blinkyButton(bool bPressed)
     return;
   }
 
+  // TURN-ON on press, TURN-OFF on release (control bit 3)
+  if (pblinky->control & BLINKY_CTRL_SEND_TURNON) {
+    sendNodeEvent(VSCP_CLASS1_CONTROL,
+                  bPressed ? VSCP_TYPE_CONTROL_TURNON : VSCP_TYPE_CONTROL_TURNOFF,
+                  pblinky->button_byte0,
+                  pblinky->button_zone,
+                  pblinky->button_subzone);
+  }
+
   if (bPressed) {
-    if (pblinky->control & BLINKY_CTRL_SEND_TURNON) {
-      sendNodeEvent(VSCP_CLASS1_CONTROL,
-                    VSCP_TYPE_CONTROL_TURNON,
-                    pblinky->button_byte0,
-                    pblinky->button_zone,
-                    pblinky->button_subzone);
-    }
     if (pblinky->control & BLINKY_CTRL_SEND_START) {
       // START reserves data byte 0
       sendNodeEvent(VSCP_CLASS1_INFORMATION,
@@ -2054,8 +2077,21 @@ btest::dmAction_blinky(uint8_t action, uint8_t param)
 
   spdlog::info("Blinky: DM action {} param {}", action, param);
 
+  // Clearing the counter works also when the LED is disabled
+  if (BLINKY_ACTION_CLEAR_COUNT == action) {
+    pblinky->counter = 0;
+    return VSCP_ERROR_SUCCESS;
+  }
+
+  // The LED actions work when the LED is enabled. On, off and toggle stop
+  // the blinking.
+  if (!(pblinky->control & BLINKY_CTRL_ENABLE_LED)) {
+    return VSCP_ERROR_SUCCESS;
+  }
+
   switch (action) {
     case BLINKY_ACTION_SET_LED:
+      pblinky->blinking = false;
       if (0 == param) {
         setBlinkyLed(false, true);
       }
@@ -2068,36 +2104,28 @@ btest::dmAction_blinky(uint8_t action, uint8_t param)
       break;
 
     case BLINKY_ACTION_LED_ON:
+      pblinky->blinking = false;
       setBlinkyLed(true, true);
       break;
 
     case BLINKY_ACTION_LED_OFF:
+      pblinky->blinking = false;
       setBlinkyLed(false, true);
       break;
 
     case BLINKY_ACTION_LED_TOGGLE:
+      pblinky->blinking = false;
       setBlinkyLed(!pblinky->led, true);
       break;
 
     case BLINKY_ACTION_BLINK_START:
-      if (!(pblinky->control & BLINKY_CTRL_BLINK)) {
-        pblinky->control |= BLINKY_CTRL_BLINK;
-        pblinky->last_blink = vscp_getMsTimeStamp();
-        pblinky->dirty_time = pblinky->last_blink | 1;
-        emit updateRegister(BLINKY_REG_CONTROL, 0, pblinky->control);
-      }
+      // Blink with the interval in registers 4-5
+      pblinky->blinking   = (0 != pblinky->interval);
+      pblinky->last_blink = vscp_getMsTimeStamp();
       break;
 
     case BLINKY_ACTION_BLINK_STOP:
-      if (pblinky->control & BLINKY_CTRL_BLINK) {
-        pblinky->control &= (uint8_t)~BLINKY_CTRL_BLINK;
-        pblinky->dirty_time = vscp_getMsTimeStamp() | 1;
-        emit updateRegister(BLINKY_REG_CONTROL, 0, pblinky->control);
-      }
-      break;
-
-    case BLINKY_ACTION_CLEAR_COUNT:
-      pblinky->counter = 0;
+      pblinky->blinking = false;
       break;
 
     case BLINKY_ACTION_NOOP:
@@ -2125,6 +2153,7 @@ btest::getBlinkyState(void)
   }
 
   state.led            = pblinky->led;
+  state.blinking       = pblinky->blinking && (pblinky->control & BLINKY_CTRL_ENABLE_LED) && pblinky->interval;
   state.button         = pblinky->button;
   state.control        = pblinky->control;
   state.interval       = pblinky->interval;
@@ -2170,6 +2199,8 @@ btest::restoreDefaults(void)
         return VSCP_ERROR_INVALID_POINTER;
       }
       setBlinkyDefaults(pblinky);
+      pblinky->blinking      = (pblinky->control & BLINKY_CTRL_ENABLE_LED) && pblinky->interval;
+      pblinky->last_blink    = vscp_getMsTimeStamp();
       m_firmware_cfg.zone    = pblinky->zone;
       m_firmware_cfg.subzone = pblinky->subzone;
       saveBlinkyStore(pblinky);

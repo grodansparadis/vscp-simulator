@@ -70,12 +70,15 @@
 #define BLINKY_STATUS_LED          0x02 // The LED is on
 
 // Control register bits
-#define BLINKY_CTRL_BLINK          0x80 // Blink the LED
-#define BLINKY_CTRL_BUTTON_EVENTS  0x40 // The button sends events
-#define BLINKY_CTRL_SEND_TURNON    0x08 // Send TURN-ON when the button is pressed
+#define BLINKY_CTRL_ENABLE_LED     0x80 // LED enabled: blinking and LED control work
+#define BLINKY_CTRL_BUTTON_EVENTS  0x40 // Button enabled: it sends events
+#define BLINKY_CTRL_SEND_TURNON    0x08 // Send TURN-ON on press, TURN-OFF on release
 #define BLINKY_CTRL_SEND_START     0x04 // Send START when the button is pressed
 #define BLINKY_CTRL_SEND_STOP      0x02 // Send STOP when the button is released
 #define BLINKY_CTRL_COUNTER        0x01 // Run the millisecond counter
+
+// Alarm bits (standard register 0x80)
+#define BLINKY_ALARM_COUNTER_LIMIT 0x80 // The millisecond counter wrapped
 
 // Defaults
 #define BLINKY_DEFAULT_CONTROL     0xCE
@@ -109,6 +112,7 @@ typedef struct simulation_blinky {
   // Volatile state
   bool led;            // LED is on
   bool button;         // Button is pressed
+  bool blinking;       // The LED blinks
   uint32_t counter;    // Millisecond counter
   uint32_t last_blink; // Time of the last blink toggle (ms)
   uint32_t last_tick;  // Time of the last tick (ms)

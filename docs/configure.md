@@ -290,9 +290,9 @@ or with the [sample configuration](https://github.com/grodansparadis/vscp-simula
 The **Blinky** tab shows the LED and has the button. The node:
 
 * Blinks the LED. The interval is a register (default 500 ms). Interval zero stops the blinking.
-* Sends [TURN-ON](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.control?id=type5) and [START](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.information?id=type25) when the button is pressed and [STOP](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.information?id=type24) when it is released.
-* Sends [ON](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.information?id=type3) and [OFF](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.information?id=type4) when the LED is turned on or off by a register write or a decision matrix action (not when it blinks).
-* Runs a millisecond counter that can be read from registers.
+* Sends [TURN-ON](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.control?id=type5) and [START](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.information?id=type25) when the button is pressed and [TURN-OFF](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.control?id=type6) and [STOP](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.information?id=type24) when it is released.
+* Sends [ON](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.information?id=type3) and [OFF](https://grodansparadis.github.io/vscp-doc-spec/#/./class1.information?id=type4) when the LED is turned on or off by a register write or a decision matrix action (not when it blinks). Turning the LED on or off stops the blinking.
+* Runs a millisecond counter that can be read from registers. When it wraps from 0xFFFFFFFF to zero it sets alarm bit 7 (standard register 0x80).
 * Has a decision matrix with four rows, so events from other nodes can turn the LED on and off, start and stop the blinking and clear the counter.
 * Sends a heartbeat every minute.
 
@@ -302,8 +302,8 @@ The **Blinky** tab shows the LED and has the button. The node:
 |----------|------|---------|--------|-------------|
 | 0 | Zone | 0 | yes | Zone of the node |
 | 1 | Subzone | 0 | yes | Subzone of the node |
-| 2 | Status | | no | Bit 1: LED is on. Bit 0: button is pressed. Writing bit 1 turns the LED on or off |
-| 3 | Control | 0xCE | yes | Bit 7 blink, bit 6 button sends events, bit 3 TURN-ON on press, bit 2 START on press, bit 1 STOP on release, bit 0 run the counter |
+| 2 | Status | | no | Bit 1: LED is on. Bit 0: button is pressed. Writing bit 1 turns the LED on or off (when the LED is enabled) and stops the blinking |
+| 3 | Control | 0xCE | yes | Bit 7 LED enabled (blinking and LED control work; enabling it starts the blinking), bit 6 button enabled, bit 3 TURN-ON on press and TURN-OFF on release, bit 2 START on press, bit 1 STOP on release, bit 0 run the counter |
 | 4 - 5 | Blink interval | 500 | yes | Milliseconds, MSB first |
 | 6 - 9 | Millisecond counter | | no | MSB first. Writing any of them clears the counter |
 | 10 | Button data byte 0 | 1 | yes | Data byte 0 of TURN-ON |
@@ -322,9 +322,11 @@ Writing 0x55 and then 0xAA to standard register 0xA2 restores the defaults (the 
 | 2 | Turn the LED on | |
 | 3 | Turn the LED off | |
 | 4 | Toggle the LED | |
-| 5 | Start blinking (sets control bit 7) | |
-| 6 | Stop blinking (clears control bit 7) | |
+| 5 | Start blinking with the interval in registers 4-5 | |
+| 6 | Stop blinking | |
 | 7 | Clear the millisecond counter | |
+
+On, off and toggle stop the blinking. The LED actions (1-6) work only when the LED is enabled (control bit 7); clearing the counter always works.
 
 A row is `oaddr, flags, class mask, class filter, type mask, type filter, action, parameter`. Flag bit 7 enables the row, bit 6 checks the sender's nickname, bit 4 the zone and bit 3 the subzone (255 matches every zone). The node uses the same rows when it runs as a Level II node.
 

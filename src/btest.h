@@ -327,6 +327,7 @@ public:
   */
   struct BlinkyState {
     bool led;
+    bool blinking;
     bool button;
     uint8_t control;
     uint16_t interval;

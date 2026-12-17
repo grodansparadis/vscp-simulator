@@ -1293,7 +1293,7 @@ MainWindow::setupBlinkyTab(void)
 
   m_blinkyBtn = new QPushButton(tr("Button"));
   m_blinkyBtn->setMinimumSize(120, 60);
-  m_blinkyBtn->setToolTip(tr("Press: TURN-ON and START. Release: STOP (control register 3)"));
+  m_blinkyBtn->setToolTip(tr("Press: TURN-ON and START. Release: TURN-OFF and STOP (control register 3)"));
   hlayout->addWidget(m_blinkyBtn);
   hlayout->addStretch();
   vlayout->addLayout(hlayout);
@@ -1340,11 +1340,10 @@ MainWindow::updateBlinky(void)
 
   QString str;
   str += QString("LED              %1\n").arg(onoff(state.led));
-  str += QString("Blinking         %1, every %2 ms\n")
-           .arg(onoff((state.control & BLINKY_CTRL_BLINK) && state.interval))
-           .arg(state.interval);
+  str += QString("LED enabled      %1\n").arg(onoff(state.control & BLINKY_CTRL_ENABLE_LED));
+  str += QString("Blinking         %1, every %2 ms\n").arg(onoff(state.blinking)).arg(state.interval);
   str += QString("Button           %1\n").arg(state.button ? "pressed" : "released");
-  str += QString("Button events    %1 (TURN-ON %2, START %3, STOP %4)\n")
+  str += QString("Button events    %1 (TURN-ON/OFF %2, START %3, STOP %4)\n")
            .arg(onoff(state.control & BLINKY_CTRL_BUTTON_EVENTS))
            .arg(onoff(state.control & BLINKY_CTRL_SEND_TURNON))
            .arg(onoff(state.control & BLINKY_CTRL_SEND_START))
