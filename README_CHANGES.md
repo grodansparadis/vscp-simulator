@@ -7,6 +7,8 @@ tagged, rename **Unreleased** to the version and date, and start a new
 
 ## Unreleased
 
+## v0.0.3 - 2026-12-17
+
 - New simulation blinky (-m blinky, or "simulation": "blinky" in the configuration file): the VSCP blinky node as in the blinky demos for real hardware (MDF eurosource.se/blinky0.json). LED that blinks with the interval from registers 4-5, a button that sends TURN-ON/START and STOP, ON/OFF when the LED is set by a register write or the decision matrix, a millisecond counter, a four row decision matrix at 0x60 (also on Level II), restore defaults (0x55/0xAA to 0xA2), stored registers kept in blinky-<GUID>.json. A Blinky tab shows the LED and has the button. Sample configuration debug/blinky.json, MDF copy mdf/blinky0.json
 - Build against vscp-firmware 34edc31 (was 15e2c04): the decision matrix was never run and no heartbeats were sent while events came in (vscp_frmw2_work returned early), and the Level I matrix flags were read from the wrong byte
 - Decision matrix actions and restore defaults are handed to the simulation (they were only logged)
