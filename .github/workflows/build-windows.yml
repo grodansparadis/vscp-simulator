@@ -61,12 +61,16 @@ jobs:
         run: cmake --build build --config ${{ env.BUILD_TYPE }} --parallel
 
       - name: Smoke test
+        # vscpsim.exe is a GUI program: without this Qt shows --version and
+        # --help in a message box, which nobody closes, and the job hangs
+        timeout-minutes: 5
         env:
           QT_QPA_PLATFORM: offscreen
+          QT_COMMAND_LINE_PARSER_NO_GUI_MESSAGE_BOXES: 1
         run: |
-          ./build/vscpsim.exe --version
+          ./build/vscpsim.exe --version | Out-String
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./build/vscpsim.exe --help
+          ./build/vscpsim.exe --help | Out-String
 
       - name: Install
         shell: pwsh
