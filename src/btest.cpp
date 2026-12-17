@@ -182,7 +182,7 @@ btest::~btest()
   writeProgramSettings();
 
   if (VSCP_ERROR_SUCCESS != (rv = stopWorkerThread())) {
-    spdlog::error("Failed to stop worker thread rv=%d", rv);
+    spdlog::error("Failed to stop worker thread rv={}", rv);
   }
 
   {
@@ -2984,7 +2984,7 @@ btest::vscpboot_reboot(void)
 {
   // // We restart the worker thread
   // if (VSCP_ERROR_SUCCESS != (rv = stopWorkerThread())) {
-  //   spdlog::error("Failed to stop worker thread rv=%d", rv);
+  //   spdlog::error("Failed to stop worker thread rv={}", rv);
   // }
 
   // // Go into bootloader mode
@@ -2992,7 +2992,7 @@ btest::vscpboot_reboot(void)
 
   // m_bRun = true;
   // if (VSCP_ERROR_SUCCESS != (rv = startWorkerThread())) {
-  //   spdlog::error("Failed to start worker thread rv=%d", rv);
+  //   spdlog::error("Failed to start worker thread rv={}", rv);
   // }
 
   // We should restart the main window after termination

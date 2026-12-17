@@ -228,7 +228,7 @@ main(int argc, char* argv[])
   }
   int idx = 0;
   for (const auto& cfgopt : app.m_configVector) {
-    spdlog::debug("Config: config string item {0}: {1} [2]", idx, cfgopt, app.m_config.toStdString());
+    spdlog::debug("Config: config string item {0}: {1} [{2}]", idx, cfgopt, app.m_config.toStdString());
     idx++;
   }
 

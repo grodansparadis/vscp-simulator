@@ -370,11 +370,11 @@ MainWindow::resetDevice(void)
   // init();
 
   // if (VSCP_ERROR_SUCCESS != (rv = papp->stopWorkerThread())) {
-  //   spdlog::error("Stopping simulation failed. rv=%s", rv);
+  //   spdlog::error("Stopping simulation failed. rv={}", rv);
   // }
 
   // if (VSCP_ERROR_SUCCESS != (rv = papp->startWorkerThread())) {
-  //   spdlog::error("Starting simulation failed. rv=%s", rv);
+  //   spdlog::error("Starting simulation failed. rv={}", rv);
   // }
 }
 
