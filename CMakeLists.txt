@@ -56,7 +56,7 @@ endif()
 FetchContent_Declare(
   vscp
   GIT_REPOSITORY https://github.com/grodansparadis/vscp.git
-  GIT_TAG d75d4f5c6c097a1dca841b63727c79c522b701ce
+  GIT_TAG b77097bc44cb4b210497d453f82ad177edae2f62
   # The simulator builds VSCP sources directly, not the daemon project.
   SOURCE_SUBDIR src/vscp
 )
