@@ -2,14 +2,16 @@ name: Raspberry Pi armhf
 
 on:
   push:
+    branches: ['**'] # Tags are built by release.yml
   pull_request:
   workflow_dispatch:
+  workflow_call: # From release.yml
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-raspberry-pi-armhf-${{ github.ref }}
+  group: build-raspberry-pi-armhf-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -59,6 +61,7 @@ jobs:
               DEBIAN_FRONTEND=noninteractive apt-get install -y \
                 build-essential \
                 cmake \
+                file \
                 git \
                 qt6-base-dev \
                 qt6-declarative-dev \
@@ -73,6 +76,9 @@ jobs:
               QT_QPA_PLATFORM=offscreen build/vscpsim --help
               DESTDIR=/src/staging cmake --install build
               tar -C /src/staging -czf "/src/vscpsim-linux-$DEB_ARCH.tar.gz" .
+              # The Debian package (dpkg-shlibdeps finds its Depends)
+              (cd build && cpack -G DEB)
+              cp build/*.deb /src/
             '
 
       - name: Write SHA256SUMS
@@ -81,6 +87,7 @@ jobs:
         run: |
           bash "${GITHUB_WORKSPACE//\\//}/.github/scripts/write-sha256sums.sh" "SHA256SUMS-vscpsim-linux-${{ matrix.deb_arch }}" <<'SHA256SUMS_PATTERNS'
           vscpsim-linux-${{ matrix.deb_arch }}.tar.gz
+          *.deb
           SHA256SUMS_PATTERNS
 
       - uses: actions/upload-artifact@v7
@@ -88,5 +95,6 @@ jobs:
           name: vscpsim-linux-${{ matrix.deb_arch }}
           path: |
             vscpsim-linux-${{ matrix.deb_arch }}.tar.gz
+            *.deb
             ${{ steps.sha256sums.outputs.file }}
           if-no-files-found: error

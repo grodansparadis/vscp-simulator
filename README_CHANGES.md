@@ -5,10 +5,13 @@ Add each change under **Unreleased** when it is made. When a release is
 tagged, rename **Unreleased** to the version and date, and start a new
 **Unreleased** section above it.
 
-## Unreleased
+## v26.12.11 - 2026-12-29
 
+- Packages: a Debian package (vscp-simulator) for amd64, arm64 and armhf, built in Debian bookworm with its Qt 6, also in the VSCP apt repository, https://apt.vscp.org (`sudo apt install vscp-simulator`). The Linux x86_64 build is made in Debian bookworm too.
+- CI: a version tag makes the release, with the changes, all files and their checksums, and the PDF manual (`.github/workflows/release.yml`; run by hand it is a dry run)
 - Docs: link to the documentation at the top of the README
 - Replaced the external README logo with a locally included, attributed VSCP logo.
+
 
 ## v0.0.3 - 2026-12-17
 

@@ -395,3 +395,23 @@ install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/install/share/ DESTINATION ${CMAKE_I
 # Man page (man/vscpsim.1.md, converted with pandoc)
 include(ManPages)
 vscp_add_man_pages(${PROJECT_SOURCE_DIR}/man)
+
+# --- Debian package (Linux) -------------------------------------------------
+
+if(UNIX AND NOT APPLE)
+  set(CPACK_PACKAGE_NAME vscp-simulator)
+  set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+  set(CPACK_PACKAGE_VENDOR "the VSCP Project")
+  set(CPACK_PACKAGE_CONTACT "akhe@vscp.org")
+  set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "VSCP simulator: simulated VSCP nodes (vscpsim)")
+  set(CPACK_RESOURCE_FILE_LICENSE "${PROJECT_SOURCE_DIR}/LICENSE")
+  set(CPACK_GENERATOR "DEB")
+  set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+  # Built natively in Debian bookworm (also the Raspberry Pi builds), so
+  # dpkg-shlibdeps finds the libraries: the distribution's Qt 6, mosquitto, ...
+  set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+  set(CPACK_DEBIAN_PACKAGE_SECTION "net")
+  set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
+  include(CPack)
+endif()
+

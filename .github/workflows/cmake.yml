@@ -2,14 +2,16 @@ name: Linux Build
 
 on:
   push:
+    branches: ['**'] # Tags are built by release.yml
   pull_request:
   workflow_dispatch:
+  workflow_call: # From release.yml
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-linux-${{ github.ref }}
+  group: build-linux-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -19,16 +21,19 @@ jobs:
   build:
     name: Linux x86_64
     runs-on: ubuntu-24.04
+    # Debian bookworm (Qt 6.4), as the Raspberry Pi builds: the program and
+    # its package run on Debian 12 and newer and on Ubuntu 24.04
+    container: debian:bookworm
     steps:
-      - uses: actions/checkout@v7
-
       - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential cmake ninja-build git \
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            build-essential cmake ninja-build git file python3 ca-certificates \
             qt6-base-dev qt6-declarative-dev \
             libmosquitto-dev libexpat1-dev libssl-dev libcurl4-openssl-dev pandoc
+
+      - uses: actions/checkout@v7
 
       - name: Test version updater
         run: python3 -B tests/test_update_version.py
@@ -50,12 +55,15 @@ jobs:
         run: |
           DESTDIR="$GITHUB_WORKSPACE/staging" cmake --install build
           tar -C staging -czf vscpsim-linux-x86_64.tar.gz .
+          (cd build && cpack -G DEB)
+          cp build/*.deb .
 
       - name: Write SHA256SUMS
         id: sha256sums
         run: |
           bash .github/scripts/write-sha256sums.sh SHA256SUMS-vscpsim-linux-x86_64 <<'SHA256SUMS_PATTERNS'
           vscpsim-linux-x86_64.tar.gz
+          *.deb
           SHA256SUMS_PATTERNS
 
       - uses: actions/upload-artifact@v7
@@ -63,5 +71,6 @@ jobs:
           name: vscpsim-linux-x86_64
           path: |
             vscpsim-linux-x86_64.tar.gz
+            *.deb
             ${{ steps.sha256sums.outputs.file }}
           if-no-files-found: error
