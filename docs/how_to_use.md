@@ -216,9 +216,11 @@ The topic names above are examples, not mandatory VSCP topic names. Adapt them t
 
 Add `user` and `password` if the broker requires authentication. Configure the MQTT client's TLS settings for connections over untrusted networks. Protect configuration files containing credentials.
 
-## CANAL driver
+## Level I driver or CANAL driver
 
-The `canal` interface loads a CANAL Level I driver for a CAN adapter or another Level I connection. Install a driver built for your operating system and the simulator's architecture, along with any hardware access permissions it needs.
+CANAL stands for CAN Abstraction Layer.
+
+The `CANAL` interface loads a CANAL Level I driver for a CAN adapter or another Level I connection. Install a driver built for your operating system and the simulator's architecture, along with any hardware access permissions it needs.
 
 For example, with a CAN4VSCP driver on Linux:
 

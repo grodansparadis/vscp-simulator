@@ -8,6 +8,8 @@ tagged, rename **Unreleased** to the version and date, and start a new
 ## Unreleased
 
 - Docs: link to the documentation at the top of the README
+- Replaced the external README logo with a locally included, attributed VSCP logo.
+
 ## v0.0.3 - 2026-12-17
 
 - New simulation blinky (-m blinky, or "simulation": "blinky" in the configuration file): the VSCP blinky node as in the blinky demos for real hardware (MDF eurosource.se/blinky0.json). LED that blinks with the interval from registers 4-5, a button that sends TURN-ON/START on press and TURN-OFF/STOP on release, ON/OFF when the LED is set by a register write or the decision matrix (which also stops the blinking), control bit 7 enables the LED, a millisecond counter that sets alarm bit 7 when it wraps, a four row decision matrix at 0x60 (also on Level II), restore defaults (0x55/0xAA to 0xA2), stored registers kept in blinky-<GUID>.json. A Blinky tab shows the LED and has the button. Sample configuration debug/blinky.json, MDF copy mdf/blinky0.json
