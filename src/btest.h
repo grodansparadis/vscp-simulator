@@ -85,10 +85,10 @@ Q_DECLARE_METATYPE(vscpEventEx)
 #include "vscpsim-version.h"
 
 #define VSCPSIM_COPYRIGHT                                   \
-  "Copyright © 2000-2026 Ake Hedman, Grodans Paradis AB, " \
+  "Copyright © 2000-2027 Ake Hedman, Grodans Paradis AB, " \
   "https://www.grodansparadis.com"
 #define VSCPSIM_COPYRIGHT_HTML                                            \
-  "Copyright © 2000-2026 Åke Hedman, <a "                               \
+  "Copyright © 2000-2027 Åke Hedman, <a "                               \
   "href=\"mailto:info@grodansparadis.com\">Grodans Paradis AB</a><br><a " \
   "href=\"https://www.grodansparadis.com\">https://"                      \
   "www.grodansparadis.com</a>"
